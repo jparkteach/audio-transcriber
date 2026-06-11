@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.pyc
+venv/
+
+# PyInstaller build output
+build/
+dist/
+
+# User data / runtime output
+uploads/
+transcripts/
+
+# Google Drive credentials — never commit these
+credentials.json
+token.pickle
+
+# macOS
+.DS_Store

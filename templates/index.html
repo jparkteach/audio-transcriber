@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Audio Transcriber</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:       #f2f2f7;
+      --card:     #ffffff;
+      --border:   #d1d1d6;
+      --accent:   #007aff;
+      --accent-h: #0062cc;
+      --text:     #1c1c1e;
+      --sub:      #6e6e73;
+      --danger:   #ff3b30;
+      --success:  #34c759;
+      --warn:     #ff9500;
+      --radius:   14px;
+      --shadow:   0 2px 12px rgba(0,0,0,.08);
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 24px 16px 64px;
+    }
+
+    header {
+      text-align: center;
+      margin-bottom: 32px;
+    }
+    header h1 {
+      font-size: 2rem;
+      font-weight: 700;
+      letter-spacing: -.5px;
+    }
+    header p {
+      color: var(--sub);
+      margin-top: 6px;
+      font-size: .95rem;
+    }
+
+    .container { max-width: 780px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+
+    .card {
+      background: var(--card);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 24px;
+    }
+    .card h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      color: var(--sub);
+      text-transform: uppercase;
+      letter-spacing: .5px;
+      margin-bottom: 16px;
+    }
+
+    /* Drop zone */
+    #drop-zone {
+      border: 2px dashed var(--border);
+      border-radius: 10px;
+      padding: 40px 24px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color .2s, background .2s;
+      position: relative;
+    }
+    #drop-zone.dragover { border-color: var(--accent); background: #f0f7ff; }
+    #drop-zone svg { width: 48px; height: 48px; color: var(--accent); margin-bottom: 12px; }
+    #drop-zone p { color: var(--sub); font-size: .9rem; margin-top: 6px; }
+    #drop-zone strong { color: var(--text); }
+    #file-input { display: none; }
+    #file-name {
+      margin-top: 14px;
+      font-size: .85rem;
+      font-weight: 500;
+      color: var(--accent);
+      display: none;
+    }
+
+    /* Options grid */
+    .options-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    @media (max-width: 480px) { .options-grid { grid-template-columns: 1fr; } }
+
+    label.opt-label {
+      display: block;
+      font-size: .8rem;
+      font-weight: 600;
+      color: var(--sub);
+      text-transform: uppercase;
+      letter-spacing: .4px;
+      margin-bottom: 6px;
+    }
+
+    select, input[type="text"] {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1.5px solid var(--border);
+      border-radius: 8px;
+      font-size: .95rem;
+      color: var(--text);
+      background: var(--bg);
+      outline: none;
+      transition: border-color .2s;
+      appearance: none;
+    }
+    select:focus, input[type="text"]:focus { border-color: var(--accent); }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 11px 22px;
+      border: none;
+      border-radius: 10px;
+      font-size: .95rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background .15s, opacity .15s, transform .1s;
+    }
+    .btn:active { transform: scale(.97); }
+    .btn:disabled { opacity: .5; cursor: not-allowed; transform: none; }
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-primary:hover:not(:disabled) { background: var(--accent-h); }
+    .btn-success { background: var(--success); color: #fff; }
+    .btn-success:hover:not(:disabled) { background: #28a745; }
+    .btn-outline {
+      background: transparent;
+      color: var(--accent);
+      border: 1.5px solid var(--accent);
+    }
+    .btn-outline:hover:not(:disabled) { background: #f0f7ff; }
+
+    #transcribe-btn { width: 100%; justify-content: center; margin-top: 20px; font-size: 1rem; padding: 13px; }
+
+    /* Status */
+    #status-card { display: none; }
+    .spinner {
+      width: 36px; height: 36px;
+      border: 3px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin .7s linear infinite;
+      margin: 0 auto 14px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    #status-text { text-align: center; color: var(--sub); font-size: .95rem; }
+    #status-title { text-align: center; font-weight: 600; margin-bottom: 6px; }
+
+    /* Error / success banners */
+    .banner {
+      padding: 12px 16px;
+      border-radius: 8px;
+      font-size: .9rem;
+      font-weight: 500;
+    }
+    .banner-error  { background: #fff1f0; color: var(--danger); border: 1px solid #ffc9c5; }
+    .banner-success{ background: #f0fff4; color: #1a7a3a; border: 1px solid #b2f2bb; }
+
+    /* Results */
+    #results-card { display: none; }
+    .meta-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: .85rem;
+      color: var(--sub);
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+    .badge {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 3px 10px;
+      font-size: .8rem;
+      font-weight: 600;
+    }
+
+    #transcript-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      max-height: 420px;
+      overflow-y: auto;
+      font-size: .9rem;
+      line-height: 1.7;
+    }
+    .seg { display: flex; gap: 12px; margin-bottom: 8px; }
+    .seg-ts {
+      color: var(--sub);
+      font-weight: 600;
+      font-size: .78rem;
+      font-family: "SF Mono", "Fira Code", monospace;
+      white-space: nowrap;
+      padding-top: 2px;
+      min-width: 82px;
+    }
+    .seg-text { flex: 1; }
+
+    .action-row { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 20px; }
+    .action-row .btn { flex: 1; min-width: 150px; justify-content: center; }
+
+    /* Google Drive section */
+    #drive-card { display: none; }
+    .drive-inner { display: flex; flex-direction: column; gap: 14px; }
+    .drive-status-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    #drive-status-dot {
+      width: 10px; height: 10px;
+      border-radius: 50%;
+      background: var(--sub);
+      flex-shrink: 0;
+    }
+    #drive-status-dot.connected { background: var(--success); }
+    #drive-status-dot.error { background: var(--danger); }
+    #drive-status-label { font-size: .9rem; color: var(--sub); }
+    #folder-row { display: none; }
+    #drive-msg { font-size: .85rem; }
+
+    /* Hint */
+    .hint { font-size: .78rem; color: var(--sub); margin-top: 4px; }
+
+    /* Model info tooltip area */
+    .model-hint { font-size: .78rem; color: var(--sub); margin-top: 5px; }
+
+    /* scrollbar */
+    #transcript-box::-webkit-scrollbar { width: 6px; }
+    #transcript-box::-webkit-scrollbar-track { background: transparent; }
+    #transcript-box::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>Audio Transcriber</h1>
+  <p>Powered by OpenAI Whisper &mdash; runs entirely on your machine</p>
+</header>
+
+<div class="container">
+
+  <!-- Upload card -->
+  <div class="card">
+    <h2>Upload Audio</h2>
+
+    <div id="drop-zone" onclick="document.getElementById('file-input').click()">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M9 17H7A5 5 0 0 1 7 7h1"/>
+        <path d="M15 7h1a5 5 0 0 1 0 10h-1"/>
+        <line x1="12" y1="12" x2="12" y2="17"/>
+        <polyline points="9 14 12 17 15 14"/>
+        <line x1="12" y1="7" x2="12" y2="12"/>
+      </svg>
+      <p><strong>Click to browse</strong> or drag &amp; drop an audio file here</p>
+      <p>Supported: MP3, WAV, M4A, OGG, FLAC, MP4, WebM (up to 500 MB)</p>
+      <input id="file-input" type="file" accept=".mp3,.wav,.m4a,.ogg,.flac,.mp4,.webm" />
+      <div id="file-name"></div>
+    </div>
+
+    <div class="options-grid" style="margin-top:20px">
+      <div>
+        <label class="opt-label" for="language-select">Language</label>
+        <select id="language-select">
+          <option value="auto">Auto-detect</option>
+          <option value="en">English</option>
+          <option value="zh">Chinese (Mandarin)</option>
+          <option value="es">Spanish</option>
+          <option value="pt">Portuguese</option>
+          <option value="ko">Korean</option>
+        </select>
+      </div>
+      <div>
+        <label class="opt-label" for="model-select">Model Quality</label>
+        <select id="model-select">
+          <option value="tiny">Tiny &mdash; fastest, lower accuracy</option>
+          <option value="base" selected>Base &mdash; recommended (default)</option>
+          <option value="small">Small &mdash; better accuracy</option>
+          <option value="medium">Medium &mdash; great accuracy</option>
+          <option value="large">Large &mdash; best accuracy, slowest</option>
+        </select>
+        <p class="model-hint">Larger models need more RAM and take longer to load the first time.</p>
+      </div>
+    </div>
+
+    <button class="btn btn-primary" id="transcribe-btn" disabled>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <polygon points="5 3 19 12 5 21 5 3"/>
+      </svg>
+      Start Transcription
+    </button>
+  </div>
+
+  <!-- Status card -->
+  <div class="card" id="status-card">
+    <div class="spinner" id="spinner"></div>
+    <p id="status-title">Transcribing&hellip;</p>
+    <p id="status-text">This may take a moment depending on file length and model size.</p>
+  </div>
+
+  <!-- Results card -->
+  <div class="card" id="results-card">
+    <h2>Transcript</h2>
+    <div class="meta-row">
+      <span>Detected language:</span>
+      <span class="badge" id="lang-badge">&mdash;</span>
+    </div>
+    <div id="transcript-box"></div>
+    <div class="action-row">
+      <button class="btn btn-success" id="download-btn">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="7 10 12 15 17 10"/>
+          <line x1="12" y1="15" x2="12" y2="3"/>
+        </svg>
+        Download Word Doc
+      </button>
+      <button class="btn btn-outline" id="show-drive-btn">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="16 16 12 12 8 16"/>
+          <line x1="12" y1="12" x2="12" y2="21"/>
+          <path d="M20.39 18.39A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.3"/>
+        </svg>
+        Upload to Google Drive
+      </button>
+    </div>
+  </div>
+
+  <!-- Google Drive card -->
+  <div class="card" id="drive-card">
+    <h2>Google Drive</h2>
+    <div class="drive-inner">
+      <div class="drive-status-row">
+        <div id="drive-status-dot"></div>
+        <span id="drive-status-label">Checking connection&hellip;</span>
+        <button class="btn btn-outline" id="drive-auth-btn" style="padding:7px 16px;font-size:.85rem;display:none">
+          Connect Account
+        </button>
+      </div>
+
+      <div id="drive-error-banner"></div>
+
+      <div id="folder-row">
+        <label class="opt-label" for="folder-input">Google Drive Folder ID (optional)</label>
+        <input type="text" id="folder-input" placeholder="Paste folder ID from the Drive URL, or leave blank for My Drive" />
+        <p class="hint">Get the folder ID from the URL: drive.google.com/drive/folders/<strong>FOLDER_ID</strong></p>
+      </div>
+
+      <div style="display:flex;gap:12px;flex-wrap:wrap">
+        <button class="btn btn-primary" id="drive-upload-btn" style="flex:1;min-width:150px;justify-content:center" disabled>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="16 16 12 12 8 16"/>
+            <line x1="12" y1="12" x2="12" y2="21"/>
+            <path d="M20.39 18.39A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.3"/>
+          </svg>
+          Upload to Drive
+        </button>
+      </div>
+
+      <div id="drive-msg"></div>
+    </div>
+  </div>
+
+</div><!-- /container -->
+
+<script>
+  // -------------------------------------------------------------------------
+  // State
+  // -------------------------------------------------------------------------
+  let selectedFile = null;
+  let currentDocFilename = null;
+  let pollTimer = null;
+
+  // -------------------------------------------------------------------------
+  // Drop zone
+  // -------------------------------------------------------------------------
+  const dropZone   = document.getElementById('drop-zone');
+  const fileInput  = document.getElementById('file-input');
+  const fileNameEl = document.getElementById('file-name');
+  const transcribeBtn = document.getElementById('transcribe-btn');
+
+  dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
+  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+  dropZone.addEventListener('drop', e => {
+    e.preventDefault();
+    dropZone.classList.remove('dragover');
+    const f = e.dataTransfer.files[0];
+    if (f) setFile(f);
+  });
+
+  fileInput.addEventListener('change', () => {
+    if (fileInput.files[0]) setFile(fileInput.files[0]);
+  });
+
+  function setFile(f) {
+    selectedFile = f;
+    fileNameEl.textContent = `Selected: ${f.name} (${(f.size / 1024 / 1024).toFixed(1)} MB)`;
+    fileNameEl.style.display = 'block';
+    transcribeBtn.disabled = false;
+  }
+
+  // -------------------------------------------------------------------------
+  // Transcribe
+  // -------------------------------------------------------------------------
+  transcribeBtn.addEventListener('click', async () => {
+    if (!selectedFile) return;
+
+    hideResults();
+    showStatus('Uploading file and starting transcription\u2026');
+
+    const form = new FormData();
+    form.append('audio', selectedFile);
+    form.append('language', document.getElementById('language-select').value);
+    form.append('model_size', document.getElementById('model-select').value);
+
+    try {
+      const res  = await fetch('/transcribe', { method: 'POST', body: form });
+      const data = await res.json();
+      if (!res.ok || data.error) { showStatusError(data.error || 'Upload failed'); return; }
+
+      pollJob(data.job_id);
+    } catch (err) {
+      showStatusError(`Network error: ${err.message}`);
+    }
+  });
+
+  function pollJob(jobId) {
+    clearTimeout(pollTimer);
+    pollTimer = setTimeout(async () => {
+      try {
+        const res  = await fetch(`/status/${jobId}`);
+        const data = await res.json();
+
+        if (data.status === 'processing') {
+          showStatus('Transcribing audio\u2026 (this may take a moment for large files or heavy models)');
+          pollJob(jobId);
+        } else if (data.status === 'done') {
+          hideStatus();
+          showResults(data);
+        } else {
+          showStatusError(data.error || 'An error occurred during transcription.');
+        }
+      } catch (err) {
+        showStatusError(`Network error while polling: ${err.message}`);
+      }
+    }, 2000);
+  }
+
+  // -------------------------------------------------------------------------
+  // Status helpers
+  // -------------------------------------------------------------------------
+  const statusCard = document.getElementById('status-card');
+  const statusText = document.getElementById('status-text');
+  const statusTitle = document.getElementById('status-title');
+  const spinner    = document.getElementById('spinner');
+
+  function showStatus(msg) {
+    statusCard.style.display = 'block';
+    spinner.style.display = 'block';
+    statusTitle.textContent = 'Working\u2026';
+    statusText.textContent = msg;
+    statusText.style.color = '';
+  }
+
+  function showStatusError(msg) {
+    statusCard.style.display = 'block';
+    spinner.style.display = 'none';
+    statusTitle.textContent = 'Error';
+    statusTitle.style.color = 'var(--danger)';
+    statusText.textContent = msg;
+    statusText.style.color = 'var(--danger)';
+  }
+
+  function hideStatus() {
+    statusCard.style.display = 'none';
+    statusTitle.style.color = '';
+  }
+
+  // -------------------------------------------------------------------------
+  // Results
+  // -------------------------------------------------------------------------
+  const resultsCard    = document.getElementById('results-card');
+  const transcriptBox  = document.getElementById('transcript-box');
+  const langBadge      = document.getElementById('lang-badge');
+  const downloadBtn    = document.getElementById('download-btn');
+  const showDriveBtn   = document.getElementById('show-drive-btn');
+
+  function showResults(data) {
+    currentDocFilename = data.doc_filename;
+    langBadge.textContent = data.detected_language || 'Unknown';
+
+    transcriptBox.innerHTML = '';
+    (data.segments || []).forEach(seg => {
+      if (!seg.text) return;
+      const row = document.createElement('div');
+      row.className = 'seg';
+      row.innerHTML = `<span class="seg-ts">[${seg.timestamp}]</span><span class="seg-text">${escHtml(seg.text)}</span>`;
+      transcriptBox.appendChild(row);
+    });
+
+    resultsCard.style.display = 'block';
+    resultsCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function hideResults() {
+    resultsCard.style.display = 'none';
+    document.getElementById('drive-card').style.display = 'none';
+    currentDocFilename = null;
+  }
+
+  downloadBtn.addEventListener('click', () => {
+    if (currentDocFilename) window.location.href = `/download/${encodeURIComponent(currentDocFilename)}`;
+  });
+
+  // -------------------------------------------------------------------------
+  // Google Drive
+  // -------------------------------------------------------------------------
+  const driveCard      = document.getElementById('drive-card');
+  const driveDot       = document.getElementById('drive-status-dot');
+  const driveLabel     = document.getElementById('drive-status-label');
+  const driveAuthBtn   = document.getElementById('drive-auth-btn');
+  const folderRow      = document.getElementById('folder-row');
+  const driveUploadBtn = document.getElementById('drive-upload-btn');
+  const driveMsg       = document.getElementById('drive-msg');
+  const driveErrBanner = document.getElementById('drive-error-banner');
+  const folderInput    = document.getElementById('folder-input');
+
+  showDriveBtn.addEventListener('click', () => {
+    driveCard.style.display = 'block';
+    driveCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    checkDriveStatus();
+  });
+
+  async function checkDriveStatus() {
+    driveLabel.textContent = 'Checking connection\u2026';
+    driveDot.className = '';
+    driveAuthBtn.style.display = 'none';
+    folderRow.style.display = 'none';
+    driveUploadBtn.disabled = true;
+    driveMsg.innerHTML = '';
+    driveErrBanner.innerHTML = '';
+
+    try {
+      const res  = await fetch('/drive/status');
+      const data = await res.json();
+      if (data.authenticated) {
+        driveDot.className = 'connected';
+        driveLabel.textContent = 'Connected to Google Drive';
+        folderRow.style.display = 'block';
+        driveUploadBtn.disabled = false;
+      } else {
+        driveDot.className = '';
+        driveLabel.textContent = 'Not connected';
+        driveAuthBtn.style.display = 'inline-flex';
+        showDriveInfo();
+      }
+    } catch {
+      driveDot.className = 'error';
+      driveLabel.textContent = 'Could not check status';
+    }
+  }
+
+  function showDriveInfo() {
+    driveErrBanner.innerHTML = `
+      <div class="banner banner-error" style="margin-top:4px">
+        To use Google Drive upload, place your <strong>credentials.json</strong> in the
+        <code>transcriber/</code> folder, then click <em>Connect Account</em>.<br>
+        <span style="font-size:.8rem;margin-top:4px;display:block">
+          Get credentials from: Google Cloud Console &rarr; APIs &amp; Services &rarr; Credentials &rarr; OAuth 2.0 Client ID (Desktop App)
+        </span>
+      </div>`;
+  }
+
+  driveAuthBtn.addEventListener('click', async () => {
+    driveAuthBtn.disabled = true;
+    driveAuthBtn.textContent = 'Opening browser for auth\u2026';
+    driveMsg.innerHTML = '<em style="color:var(--sub);font-size:.85rem">A browser window will open for Google sign-in. Return here when done.</em>';
+    driveErrBanner.innerHTML = '';
+
+    try {
+      const res  = await fetch('/drive/auth', { method: 'POST' });
+      const data = await res.json();
+      if (data.success) {
+        driveMsg.innerHTML = '';
+        checkDriveStatus();
+      } else {
+        driveMsg.innerHTML = `<div class="banner banner-error">${escHtml(data.error)}</div>`;
+        driveAuthBtn.disabled = false;
+        driveAuthBtn.textContent = 'Connect Account';
+      }
+    } catch (err) {
+      driveMsg.innerHTML = `<div class="banner banner-error">Network error: ${escHtml(err.message)}</div>`;
+      driveAuthBtn.disabled = false;
+      driveAuthBtn.textContent = 'Connect Account';
+    }
+  });
+
+  driveUploadBtn.addEventListener('click', async () => {
+    if (!currentDocFilename) return;
+    driveUploadBtn.disabled = true;
+    driveUploadBtn.textContent = 'Uploading\u2026';
+    driveMsg.innerHTML = '';
+
+    try {
+      const res  = await fetch('/drive/upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ filename: currentDocFilename, folder_id: folderInput.value.trim() }),
+      });
+      const data = await res.json();
+
+      if (data.success) {
+        let msg = `<div class="banner banner-success">Uploaded successfully!`;
+        if (data.link) msg += ` <a href="${escHtml(data.link)}" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline">Open in Drive</a>`;
+        msg += `</div>`;
+        driveMsg.innerHTML = msg;
+      } else {
+        driveMsg.innerHTML = `<div class="banner banner-error">${escHtml(data.error)}</div>`;
+      }
+    } catch (err) {
+      driveMsg.innerHTML = `<div class="banner banner-error">Network error: ${escHtml(err.message)}</div>`;
+    }
+
+    driveUploadBtn.disabled = false;
+    driveUploadBtn.innerHTML = `
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="16 16 12 12 8 16"/><line x1="12" y1="12" x2="12" y2="21"/>
+        <path d="M20.39 18.39A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.3"/>
+      </svg> Upload to Drive`;
+  });
+
+  // -------------------------------------------------------------------------
+  // Utility
+  // -------------------------------------------------------------------------
+  function escHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+</script>
+</body>
+</html>
